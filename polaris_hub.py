@@ -15,7 +15,7 @@ polaris_master.py and polaris_child_beta_b.py is used unchanged.
 
 Put this file next to polaris_master.py, polaris_child_beta_b.py, auth.py and
 .env. Make nodes.json with nodes_json_generator.py. Each node's output is shown
-here and saved to logs/<name>.log.
+here and saved to logs/<name>.log. The logs folder is DELETED at every launch.
 
 nodes.json:
     cores         worker processes; 0 = one per CPU core of this machine (default)
@@ -38,6 +38,7 @@ import multiprocessing
 import os
 import queue
 import re
+import shutil
 import sys
 import threading
 import time
@@ -474,6 +475,19 @@ def assign(nodes, cores):
     return workers, assigned, wants
 
 
+def clear_logs():
+    """Start every run with an empty logs folder."""
+    folder = HERE / "logs"
+    if not folder.exists():
+        return
+    try:
+        shutil.rmtree(folder)
+    except OSError as error:
+        sys.exit(f"Cannot delete {folder}: {error}\n"
+                 "Close whatever is using it (another hub still running?) and try again.")
+    print("[Hub] deleted the old logs folder")
+
+
 def launch(config, start_delay, cores):
     data = json.loads(Path(config).read_text(encoding="utf-8"))
     creds = check(data)
@@ -484,6 +498,7 @@ def launch(config, start_delay, cores):
         sys.exit("cores cannot be negative (0 = one per CPU core).")
     cores = cores or os.cpu_count() or 1
     workers, assigned, wants = assign(nodes, cores)
+    clear_logs()  # only once the configuration has been accepted
     print(f"[Hub] {len(nodes) + 1} nodes on {workers} worker process(es); "
           f"this machine has {os.cpu_count()} CPU core(s)")
     for w in range(workers):

@@ -25,7 +25,7 @@
     "STAKE_MODE": "martingale",
     "FIXED_STAKE": 1,
     "MIN_STAKE": 0.35,
-    "MAX_STAKE": 1500,
+    "MAX_STAKE": 0.35,
     "BASE_STAKE": 0.35,
     "MARTINGALE_MULTIPLIER": 2,
     "MAX_MARTINGALE_STEPS": 8,
@@ -75,6 +75,7 @@
     {"name": "c27", "source": "c26", "mode": "adaptive", "tp": "none", "cred": 7, "settings": {}},
     {"name": "c28", "source": "c27", "mode": "adaptive", "tp": "none", "cred": 8, "settings": {}},
     {"name": "c29", "source": "c28", "mode": "adaptive", "tp": "none", "cred": 8, "settings": {}},
-    {"name": "c30", "mode": "best", "tp": 120, "window": 65, "min_win_rate": 50, "cred": 9, "settings": { "MAX_STAKE": 1500}}
+    {"name": "c30", "mode": "best", "tp": 120, "window": 65, "min_win_rate": 50, "cred": 9, "settings": {"MAX_STAKE": 1500}},
+    {"name": "c31", "mode": "lock", "tp": 120, "window": 65, "min_win_rate": 50, "lock_trades": 5, "cred": 9, "settings": {"MAX_STAKE": 1500}}
   ]
 }
