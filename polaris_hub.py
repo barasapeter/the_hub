@@ -16,6 +16,7 @@ here and saved to logs/<name>.log.
 
 nodes.json:
     start_delay   seconds to wait after a node is up before starting the next
+    start_retries how often a node that fails to start is tried again (default 5)
     parent        {"cred": 1, "settings": {...}}
     defaults      settings applied to every child
     nodes         one entry per child, listed AFTER the node it copies:
@@ -40,6 +41,8 @@ HERE = Path(__file__).resolve().parent
 NODE = contextvars.ContextVar("node", default="hub")
 START_TIMEOUT_S = 90
 PARENT_TIMEOUT_S = 180
+LADDER_TIMEOUT_S = 30  # reading the ladder: a busy program can be slow to answer
+LADDER_TRIES = 3
 PROBLEM_RE = re.compile(r"rate.?limit|Deriv connection error|Connection error occurred", re.I)
 AUTH_LOCK = threading.Lock()  # the environment is shared by the whole program
 
@@ -174,6 +177,24 @@ def apply_settings(module, settings, where):
         setattr(module, key, value)
 
 
+def retry_ladder_reads(module):
+    """A slow answer from the parent's ladder is tried again, not fatal."""
+    fetch = module.fetch_nodes
+
+    async def fetch_nodes(timeout=LADDER_TIMEOUT_S):
+        for attempt in range(1, LADDER_TRIES + 1):
+            try:
+                return await fetch(timeout)
+            except Exception as error:
+                if attempt == LADDER_TRIES:
+                    raise
+                print(f"[Hub] ladder read failed ({str(error) or type(error).__name__}); "
+                      f"retry {attempt}/{LADDER_TRIES - 1}")
+                await asyncio.sleep(2 * attempt)
+
+    module.fetch_nodes = fetch_nodes
+
+
 def wire_child(hub, module, settings):
     """Replace this child's local WebSocket transport with the in-memory one."""
     feed_publish = module.FeedServer.publish
@@ -250,6 +271,7 @@ async def main(config, start_delay, sink):
     defaults = data.get("defaults", {})
     if start_delay is None:
         start_delay = data.get("start_delay", 5)
+    retries = data.get("start_retries", 5)
     wanted = [n["cred"] for n in [head, *nodes] if "cred" in n]
     creds = []
     if wanted:
@@ -283,6 +305,7 @@ async def main(config, start_delay, sink):
         settings = {**defaults, **node.get("settings", {})}
         apply_settings(module, settings, node["name"])
         wire_child(hub, module, settings)
+        retry_ladder_reads(module)
         modules.append(module)
     apply_settings(parent, head.get("settings", {}), "parent")
     bot = parent.Bot()
@@ -310,20 +333,40 @@ async def main(config, start_delay, sink):
     started = time.monotonic()
     tasks = [asyncio.create_task(run_node("parent", bot.run))]
     try:
+        if not await ladder_has(modules[0], "parent", tasks[0], PARENT_TIMEOUT_S):
+            sys.exit("The parent's feed did not start (is port 8765 already in use?).")
+        await asyncio.sleep(start_delay)
+
+        failed = []
         for i, (node, module) in enumerate(zip(nodes, modules)):
             name = node["name"]
-            if i == 0:
-                if not await ladder_has(module, "parent", tasks[0], PARENT_TIMEOUT_S):
-                    sys.exit("The parent's feed did not start (is port 8765 already in use?).")
-                await asyncio.sleep(start_delay)
+            if node.get("mode", "copy") in ("copy", "adaptive") and node["source"] in failed:
+                print(f"[Hub] {name} skipped: its source '{node['source']}' is not running")
+                failed.append(name)
+                continue
+            if node.get("source") in failed:  # best / lock: only the preferred node
+                node = {**node, "source": None}
             args = module.parse_args(node_args(node))
-            task = asyncio.create_task(run_node(name, lambda m=module, a=args: m.amain(a)))
-            tasks.append(task)
-            if not await ladder_has(module, name, task):
-                sys.exit(f"'{name}' did not start; see logs/{name}.log.")
-            print(f"[Hub] {name} up ({i + 1}/{len(nodes)})")
+            for attempt in range(retries + 1):
+                task = asyncio.create_task(run_node(name, lambda m=module, a=args: m.amain(a)))
+                if await ladder_has(module, name, task):
+                    tasks.append(task)
+                    print(f"[Hub] {name} up ({i + 1}/{len(nodes)})")
+                    break
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                hub.metrics.pop(name, None)
+                if attempt < retries:
+                    wait = min(5 * (attempt + 1), 30)
+                    print(f"[Hub] {name} did not start; retry {attempt + 1}/{retries} in {wait}s")
+                    await asyncio.sleep(wait)
+            else:
+                print(f"[Hub] giving up on {name}; see logs/{name}.log. Carrying on.")
+                failed.append(name)
             if i + 1 < len(nodes):
                 await asyncio.sleep(start_delay)
+        if failed:
+            print(f"[Hub] NOT RUNNING ({len(failed)}): {', '.join(failed)}")
         await asyncio.sleep(5)  # let the last logins finish
         print(
             f"[Hub] all nodes started in {time.monotonic() - started:.0f}s with "
