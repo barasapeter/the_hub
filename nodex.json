@@ -1,0 +1,13 @@
+{
+    "name": "c32",
+    "mode": "best",
+    "tp": 120,
+    "window": 50,
+    "min_win_rate": 55,
+    "cred": 9,
+    "settings": {
+        "MAX_STAKE": 1500,
+        "SWITCH_MARGIN": 1.0,
+        "PIN_MAX_POS": 5
+    }
+}
