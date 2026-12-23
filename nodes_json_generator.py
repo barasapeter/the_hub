@@ -3,6 +3,7 @@ Write nodes.json for polaris_hub.py from the same options as your node launcher.
 
     python nodes_json_generator.py --total 85 --per-key 5
     python nodes_json_generator.py --total 85 --per-key 5 --start-delay 3
+    python nodes_json_generator.py --total 85 --per-key 5 --cores 4
     python nodes_json_generator.py --total 12 --dry-run
 
 The plan (names, chain, modes, windows, credential sets) comes from
@@ -66,6 +67,7 @@ def main():
     ap.add_argument("--lock-trades", type=int, default=5)
     ap.add_argument("--tp", default="none")
     ap.add_argument("--start-delay", type=float, default=5)
+    ap.add_argument("--cores", type=int, default=0)
     ap.add_argument("-o", "--output", default="nodes.json")
     ap.add_argument("--dry-run", action="store_true")
     a, ignored = ap.parse_known_args()
@@ -111,6 +113,7 @@ def main():
     rows = ",\n".join("    " + json.dumps(n) for n in nodes)
     text = (
         "{\n"
+        f'  "cores": {a.cores},\n'
         f'  "start_delay": {a.start_delay:g},\n'
         f'  "parent": {json.dumps(head, indent=4)},\n'
         f'  "defaults": {json.dumps(defaults, indent=4)},\n'
